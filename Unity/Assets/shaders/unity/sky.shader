@@ -32,6 +32,7 @@ CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1, 1, 
 CreateTextureCube( g_tSkyTexture ) < Channel( RGB, Box( SkyTexture ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
 float3 g_vTint < Attribute( "SkyTint" ); Default3( 1, 1, 1 ); >;
 float3 g_vExposure < Default3( 1, 1, 1 ); >;
+float g_flRotation < Default( 0 ); >;
 
 RenderState( CullMode, NONE );
 RenderState( DepthWriteEnable, false );
@@ -43,5 +44,9 @@ RenderState( DepthFunc, GREATER_EQUAL );
 	// Unity's cubemaps have X to the right, Y up and Z forward.
 	float3 direction = normalize( i.vDirection );
 	direction = float3( -direction.y, direction.z, direction.x );
+	// Unity's cubemap skybox rotates the sky by _Rotation degrees around the vertical axis.
+	// The shader samples the inverse of that rotation, so negate the angle.
+	float s = sin( g_flRotation ), c = cos( g_flRotation );
+	direction = float3( direction.x * c + direction.z * s, direction.y, direction.z * c - direction.x * s );
 	return float4( TexCubeLevel( g_tSkyTexture, direction, 0 ).rgb * g_vExposure * g_vTint, 1 );
 }

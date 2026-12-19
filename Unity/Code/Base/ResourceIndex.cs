@@ -11,7 +11,7 @@ internal static class ResourceIndex
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
-		var key = $"unity:{mount.Ident}:v14:{guid}";
+		var key = $"unity:{mount.Ident}:v16:{guid}";
 		if ( bundles.Length > 0 )
 		{
 			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
@@ -75,6 +75,8 @@ internal static class ResourceIndex
 	{
 		var settings = managers.All( ClassId.BuildSettings ).First().Open();
 		var scenes = settings.Array( settings.String );
+		var bundledScenes = mount.BundledScenes().ToArray();
+		var sceneFiles = bundledScenes.Select( scene => scene.File ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 		var entries = new List<Entry>();
 		var models = new Dictionary<ModelKey, int>();
 		var triangles = new Dictionary<ObjectRef, bool>();
@@ -104,7 +106,8 @@ internal static class ResourceIndex
 				if ( kind == Kind.Material && mount.IsMarker( name ) ) mount.Markers.Add( new( file, id ) );
 				entries.Add( new( path, id, kind.Value, name ) );
 			}
-			IndexModels( file, true );
+			// Scene hierarchies are content, not prefabs: only index their moving objects as models.
+			if ( !sceneFiles.Contains( path ) ) IndexModels( file, true );
 		}
 
 		for ( int i = 0; i < scenes.Length; i++ )
@@ -113,6 +116,13 @@ internal static class ResourceIndex
 			IndexModels( level, false );
 			var name = Path.GetFileNameWithoutExtension( scenes[i] );
 			if ( mount.IsMap( name ) ) entries.Add( new( level.Name, 0, Kind.Scene, name ) );
+		}
+
+		foreach ( var scene in bundledScenes )
+		{
+			if ( !mount.IsMap( scene.Name ) || mount.Data.File( scene.File ) is not { } level ) continue;
+			IndexModels( level, false );
+			entries.Add( new( level.Name, 0, Kind.Scene, scene.Name ) );
 		}
 
 		// Animated and physics prefabs can share the exact same skinned mesh. Never pair

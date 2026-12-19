@@ -2,6 +2,9 @@ using Kind = Unity.ResourceIndex.Kind;
 
 namespace Unity;
 
+/// <summary>A scene serialized inside a bundle file, with the name the mount knows it by.</summary>
+internal readonly record struct BundledScene( string File, string Name );
+
 public abstract class GameMount : BaseGameMount
 {
 	protected abstract string DataFolder { get; }
@@ -107,6 +110,7 @@ public abstract class GameMount : BaseGameMount
 	internal Texture LoadTexture( ObjectRef texture ) => PathOf( texture ) is { } path ? Texture.Load( path ) : null;
 	internal Material LoadMaterial( ObjectRef material ) => PathOf( material ) is { } path ? Material.Load( path ) : null;
 	internal virtual IEnumerable<string> BundleFiles( BaseFileSystem files ) => [];
+	internal virtual IEnumerable<BundledScene> BundledScenes() => [];
 	internal virtual bool IsModel( string name ) => true;
 	internal virtual bool IsMap( string scene ) => true;
 	internal virtual string MapTitle( string scene ) => scene;
@@ -115,6 +119,9 @@ public abstract class GameMount : BaseGameMount
 	internal virtual ObjectRef PiecesOf( SceneNode node ) => default;
 	internal virtual bool IsPlayerStart( SceneNode node ) => false;
 	internal virtual bool IsHidden( int layer ) => false;
+	internal virtual bool IsHidden( SceneNode node ) => IsHidden( node.Layer );
+	internal virtual RotationData? RotationOf( SceneNode node ) => null;
+	internal virtual LightFlickerData? LightFlickerOf( SceneNode node ) => null;
 	internal virtual bool IsMarker( string material ) => false;
 	internal virtual bool GenerateRagdolls => false;
 	internal virtual void ConfigureBodies( ModelSource physics, List<PhysicsBodyBuilder> bodies ) { }

@@ -13,7 +13,7 @@ internal static class StandardMaterial
 	public static Material Create( GameMount mount, string path, MaterialData data )
 	{
 		var shader = mount.ShaderName( data.Shader );
-		if ( shader == "Skybox/Cubemap" ) return CreateSky( mount, path, data );
+		if ( shader == "Skybox/Cubemap" || shader.Length == 0 && IsCubemapSky( data ) ) return CreateSky( mount, path, data );
 		var material = Material.Create( path, "shaders/unity/standard.shader" );
 		bool unlit = UnlitShaders.Any( s => shader.Contains( s, StringComparison.OrdinalIgnoreCase ) );
 		bool additive = shader.Contains( "Additive", StringComparison.OrdinalIgnoreCase ) || data.Float( "_DstBlend" ) == 1;
@@ -45,6 +45,10 @@ internal static class StandardMaterial
 		return material;
 	}
 
+	/// <summary>Bundled built-in shaders are not in the player's shader map, so recognize cubemap sky materials by their properties.</summary>
+	static bool IsCubemapSky( MaterialData data ) =>
+		data.Textures.TryGetValue( "_Tex", out var texture ) && texture.Texture.Class == ClassId.Cubemap && data.Floats.ContainsKey( "_Rotation" );
+
 	static Material CreateSky( GameMount mount, string path, MaterialData data )
 	{
 		var material = Material.Create( path, "shaders/unity/sky.shader" );
@@ -52,6 +56,7 @@ internal static class StandardMaterial
 		// A tint of middle grey leaves the sky as it is.
 		var tint = data.Color( "_Tint", new( 0.5f, 0.5f, 0.5f ) ).ToLinear();
 		material.Set( "g_vExposure", new Vector3( tint.x, tint.y, tint.z ) * 4.59479f * data.Float( "_Exposure", 1 ) );
+		material.Set( "g_flRotation", data.Float( "_Rotation" ) * (MathF.PI / 180) );
 		return material;
 	}
 

@@ -180,6 +180,12 @@ internal readonly record struct ScriptData( string Name, ObjectReader Fields )
 	}
 }
 
+/// <summary>How fast a scene object turns, in Unity's allowed axis and space conventions.</summary>
+internal readonly record struct RotationData( float DegreesPerSecond, Vector3 Axis, bool WorldSpace );
+
+/// <summary>The sine waves a light's brightness is multiplied by, as Unity serializes them.</summary>
+internal readonly record struct LightFlickerData( float[] Amplitudes, float[] Frequencies, float[] Offsets );
+
 internal readonly record struct LightData( bool IsEnabled, int Type, Color Color, float Intensity, float Range, float SpotAngle, float InnerSpotAngle, bool HasShadows, bool IsBaked )
 {
 	public const int Spot = 0, Directional = 1, Point = 2;

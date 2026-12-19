@@ -19,12 +19,14 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		try
 		{
 			var geometry = new StaticGeometry();
+			var animated = new List<AnimatedGroup>();
 			foreach ( var root in SceneNode.Roots( level ) )
-				if ( root.IsActive ) Visit( root, null, geometry, ModelSource.LowerLods( root ) );
+				if ( root.IsActive ) Visit( root, null, null, geometry, animated, ModelSource.LowerLods( root ) );
 			foreach ( var joint in level.All( ClassId.ConfigurableJoint ) ) AddJoint( joint.Open().Reference(), JointData.Read( joint ) );
 
 			var world = new GameObject( true, "World" );
 			models = geometry.Build( world, Path );
+			foreach ( var group in animated ) group.Geometry.Build( group.Object, Path, models );
 			physics = geometry.CreatePhysics( Path );
 			if ( physics is not null )
 			{
@@ -55,32 +57,70 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		return meshes.TryGetValue( asset, out var mesh ) ? mesh : meshes[asset] = new( Host.Data, asset );
 	}
 
-	void Visit( SceneNode node, GameObject owner, StaticGeometry geometry, HashSet<ObjectRef> lowerLods )
+	void Visit( SceneNode node, GameObject owner, AnimatedGroup group, StaticGeometry geometry, List<AnimatedGroup> animated, HashSet<ObjectRef> lowerLods )
 	{
 		var placement = Host.ModelFor( node.Object );
 		if ( placement is not null && Host.SkipPlacement( placement.Path ) ) return;
+
+		// An object that turns needs its own runtime transform, so whatever stays rigid under it is built into that object.
+		if ( Host.RotationOf( node ) is { } rotation )
+		{
+			group = new AnimatedGroup( node, owner ?? group?.Object );
+			group.Object.AddComponent<UnityRotateAroundAxis>().Configure( rotation );
+			group.Object.Enabled = true;
+			animated.Add( group );
+		}
+
 		if ( placement is not null && ModelSource.IsSeparate( node ) && Model.Load( placement.Path ) is { IsError: false } model )
 		{
-			owner = PlaceModel( node, placement, model );
+			owner = PlaceModel( node, placement, model, group?.Object );
 		}
 		else if ( owner is null )
 		{
-			AddStatic( node, geometry, lowerLods );
+			if ( group is null ) AddStatic( node, geometry, lowerLods );
+			else AddAnimated( node, group, geometry, lowerLods );
 		}
+		var componentOwner = owner ?? group?.Object;
 
 		foreach ( var component in node.Components )
 		{
 			switch ( component.Class )
 			{
-				case ClassId.Light: AddLight( node, LightData.Read( component ), owner ); break;
-				case ClassId.AudioSource: AddSound( node, AudioSourceData.Read( component ), owner ); break;
+				case ClassId.Light: AddLight( node, LightData.Read( component ), componentOwner ); break;
+				case ClassId.AudioSource: AddSound( node, AudioSourceData.Read( component ), componentOwner ); break;
 				case ClassId.ReflectionProbe: AddProbe( node, ReflectionProbeData.Read( component ) ); break;
 			}
 		}
 		if ( Host.IsPlayerStart( node ) ) AddSpawn( node );
 
 		foreach ( var child in node.Children )
-			if ( child.IsActive ) Visit( child, owner, geometry, lowerLods );
+			if ( child.IsActive ) Visit( child, owner, group, geometry, animated, lowerLods );
+	}
+
+	void AddAnimated( SceneNode node, AnimatedGroup group, StaticGeometry geometry, HashSet<ObjectRef> lowerLods )
+	{
+		foreach ( var part in ModelSource.PartsOf( Host, node ) )
+		{
+			var renderer = part.Renderer;
+			if ( lowerLods.Contains( renderer.Self ) ) continue;
+			var matrix = node.World;
+			if ( renderer.IsBatched && !batches.TryGetValue( renderer.BatchRoot, out matrix ) )
+				batches[renderer.BatchRoot] = matrix = renderer.BatchRoot.IsNull ? Matrix4x4.Identity : SceneNode.Read( renderer.BatchRoot.Open().Reference() ).World;
+			matrix *= group.InverseWorld;
+			var mesh = Mesh( part.Mesh );
+			int available = renderer.IsBatched ? renderer.SubMeshCount : mesh.SubMeshes.Length;
+			for ( int i = 0; i < Math.Min( renderer.Materials.Length, available ); i++ )
+			{
+				int surface = renderer.FirstSubMesh + i;
+				if ( surface >= mesh.SubMeshes.Length ) continue;
+				var material = Host.LoadMaterial( renderer.Materials[i] );
+				if ( material is null ) continue;
+				var vertices = Geometry.Vertices( mesh, mesh.SubMeshes[surface], matrix );
+				var indices = Geometry.Indices( mesh, mesh.SubMeshes[surface], matrix );
+				group.Geometry.Add( vertices, indices, material, renderer.CastsShadows );
+			}
+		}
+		AddColliders( node, geometry );
 	}
 
 	void AddStatic( SceneNode node, StaticGeometry geometry, HashSet<ObjectRef> lowerLods )
@@ -98,6 +138,11 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, Host.LoadMaterial( renderer.Materials[i] ), renderer.CastsShadows );
 		}
 
+		AddColliders( node, geometry );
+	}
+
+	void AddColliders( SceneNode node, StaticGeometry geometry )
+	{
 		if ( Host.IsPassable( node ) ) return;
 		foreach ( var component in node.Components )
 			if ( ColliderData.Is( component.Class ) && new ColliderData( component ) is { IsSolid: true } shape )
@@ -123,11 +168,11 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		geometry.Add( part, transform, material, shadows );
 	}
 
-	GameObject PlaceModel( SceneNode node, ModelLoader placement, Model model )
+	GameObject PlaceModel( SceneNode node, ModelLoader placement, Model model, GameObject parent = null )
 	{
 		node.World.TryDecompose( out var transform );
 		transform.Scale /= placement.Scale;
-		var go = new GameObject( false, node.Name ) { WorldTransform = transform };
+		var go = new GameObject( false, node.Name ) { Parent = parent, WorldTransform = transform };
 		if ( model.BoneCount > 0 )
 		{
 			var renderer = go.AddComponent<SkinnedModelRenderer>();
@@ -199,7 +244,7 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 	/// <summary>Makes lights as strong as Unity's, which have their intensity at a distance of one meter.</summary>
 	const float Attenuation = 10000 / (Space.Scale * Space.Scale);
 
-	static void AddLight( SceneNode node, LightData data, GameObject owner )
+	void AddLight( SceneNode node, LightData data, GameObject owner )
 	{
 		// Baked lights are only in lightmaps, so they do nothing by themselves.
 		if ( !data.IsEnabled || data.IsBaked ) return;
@@ -229,6 +274,8 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		}
 		light.LightColor = linear;
 		light.Shadows = data.HasShadows;
+		if ( Host.LightFlickerOf( node ) is { } flicker )
+			go.AddComponent<UnityFlickerLight>().Configure( linear, flicker );
 	}
 
 	void AddSound( SceneNode node, AudioSourceData data, GameObject owner )
