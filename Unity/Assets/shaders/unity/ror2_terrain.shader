@@ -73,7 +73,8 @@ public struct RoR2Terrain : ISurface
 		float4 green = SampleTriplanar( i, Green, GreenTransform, triBlend, worldMeters );
 		float4 blue = SampleTriplanar( i, Blue, BlueTransform, triBlend, worldMeters );
 
-		float3 vertex = i.Varyings.Color.rgb;
+		// Convert vertex colors from sRGB to linear space before using as weights.
+		float3 vertex = SrgbGammaToLinear( i.Varyings.Color.rgb );
 		float3 weights = UseVertexColors ? vertex : float3( 1, 1, 1 );
 		if ( UseSplatmap )
 		{
