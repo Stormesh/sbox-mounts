@@ -30,7 +30,8 @@ internal static class StandardMaterial
 		material.SetTransform( data, slot );
 		var color = data.Color( "_BaseColor", data.Color( "_Color", Color.White ) );
 		if ( data.Colors.TryGetValue( "_TintColor", out var tint ) ) color = (tint * 2).WithAlpha( tint.a * 2 );
-		material.Set( "g_vMainColor", color.ToLinear() );
+		if ( mount.LinearColorSpace ) material.Set( "g_vMainColor", color );
+		else material.Set( "g_vMainColor", color.ToLinear() );
 		material.Set( "g_flAlphaTestReference", data.Float( "_Cutoff", 0.5f ) );
 		material.Set( "g_flMetalness", data.Float( "_Metallic" ) );
 		material.Set( "g_flRoughness", 1 - data.Float( "_Smoothness", data.Float( "_Glossiness", 0.5f ) ) );

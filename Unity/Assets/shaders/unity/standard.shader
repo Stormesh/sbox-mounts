@@ -58,7 +58,7 @@ public struct Standard : ISurface
 		else
 		{
 			color = i.Sample( Color, uv ) * MainColor;
-			if ( Unlit ) color *= i.Varyings.Color;
+			if ( Unlit ) color *= i.Varyings.Color.a > 0.5 ? i.Varyings.Color : float4( 1, 1, 1, 1 );
 			if ( NormalStrength != 0 ) o.Normal = i.ToWorld( SampleNormal( i, uv ) * strength );
 		}
 

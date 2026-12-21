@@ -128,6 +128,9 @@ public abstract class GameMount : BaseGameMount
 	internal virtual bool IsPassable( SceneNode node ) => false;
 	internal virtual bool SkipPlacement( string model ) => false;
 	internal virtual void ConfigureSky( GameObject sky, RenderSettingsData settings ) { }
+	internal virtual void AddAmbientParticles( SceneNode node, GameObject parent ) { }
 	internal virtual string SurfaceName( string material ) => "default";
+	// Unity projects authored in linear color space already store material and light colours as linear values.
+	internal virtual bool LinearColorSpace => false;
 	internal virtual Material CreateMaterial( string path, MaterialData data ) => StandardMaterial.Create( this, path, data );
 }

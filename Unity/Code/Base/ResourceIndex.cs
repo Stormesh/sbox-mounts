@@ -87,12 +87,13 @@ internal static class ResourceIndex
 			foreach ( var (id, info) in file.Objects )
 			{
 				var kind = info.Class switch
-				{
-					ClassId.Texture2D or ClassId.Cubemap => Kind.Texture,
-					ClassId.Material => Kind.Material,
-					ClassId.AudioClip => Kind.Sound,
-					_ => (Kind?)null
-				};
+	{
+		ClassId.Texture2D or ClassId.Cubemap => Kind.Texture,
+		ClassId.Material => Kind.Material,
+		ClassId.AudioClip => Kind.Sound,
+		ClassId.Mesh => Kind.Model,
+		_ => (Kind?)null
+		};
 				if ( kind is null ) continue;
 				// The name is in the object header, never read the texture pixels or audio bank here.
 				var header = kind == Kind.Sound ? file.Open( id ) : file.Header( id );

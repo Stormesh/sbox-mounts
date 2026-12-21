@@ -75,6 +75,8 @@ public struct RoR2Terrain : ISurface
 
 		// Convert vertex colors from sRGB to linear space before using as weights.
 		float3 vertex = SrgbGammaToLinear( i.Varyings.Color.rgb );
+		// A missing colour stream has alpha 0; fall back to an even mix instead of green.
+		if ( i.Varyings.Color.a < 0.5 ) vertex = float3( 1, 1, 1 );
 		float3 weights = UseVertexColors ? vertex : float3( 1, 1, 1 );
 		if ( UseSplatmap )
 		{

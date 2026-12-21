@@ -56,7 +56,7 @@ internal static class Geometry
 			Normal = mesh.Normals is null ? Vector3.Up : Space.Direction( mesh.Normals[i] ),
 			Tangent = new( direction.x, direction.y, direction.z, -tangent.w ),
 			TexCoord = float.IsFinite( uv.x ) && float.IsFinite( uv.y ) ? uv : default,
-			Color = mesh.Colors is null ? Color32.White : mesh.Colors[i]
+			Color = mesh.Colors is null ? new Color32( 255, 255, 255, 0 ) : mesh.Colors[i]
 		};
 	}
 

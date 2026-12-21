@@ -41,6 +41,20 @@ internal sealed class RendererData
 	}
 }
 
+/// <summary>The material slots of a Unity ParticleSystemRenderer, used to find an emitter's texture.</summary>
+internal sealed class ParticleRendererData
+{
+	public ObjectRef[] Materials { get; }
+
+	public ParticleRendererData( ObjectRef self )
+	{
+		var reader = self.Open();
+		reader.Skip( 16 ); // owner, enabled, cast/receive shadows
+		reader.Skip( 52 ); // lightmaps, velocity scales, sort mode, mesh (2021.3)
+		Materials = reader.References();
+	}
+}
+
 /// <summary>A collision shape in Unity's space. Only the fields of its own type are set.</summary>
 internal sealed class ColliderData
 {
