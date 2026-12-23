@@ -195,6 +195,8 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 			default:
 				var sphere = emitterGo.AddComponent<ParticleSphereEmitter>();
 				sphere.Radius = SphereRadius;
+				// Presets set their own initial velocity; clear the sphere emitter's default radial kick.
+				sphere.Velocity = 0;
 				emitter = sphere;
 				break;
 		}
