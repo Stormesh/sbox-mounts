@@ -89,18 +89,16 @@ internal sealed partial class MapLoader : SceneLoader<SourceGameMount>
 			return;
 		}
 
-		var (surfaces, _, aggregates) = BuildWorldModel( bsp );
+		var model = BuildWorldModel( bsp );
 		var world = new GameObject( true, "worldspawn" );
-		world.AddComponent<MapClipRules>();
 		var geometry = new GameObject( true, "world" )
 		{
 			Parent = world,
 			IsStatic = true
 		};
 		geometry.Tags.Add( "world" );
-		if ( surfaces is not null )
-			geometry.AddComponent<ModelRenderer>().Model = surfaces;
-		foreach ( var aggregate in aggregates )
+		model.AddRenderers( geometry, Color.White );
+		foreach ( var aggregate in model.Aggregates )
 		{
 			var child = new GameObject( true, aggregate.Model.ResourceName );
 			child.Parent = geometry;
