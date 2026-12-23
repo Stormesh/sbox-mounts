@@ -8,9 +8,8 @@ public enum AmbientShape
 }
 
 /// <summary>
-/// A looping ambient emitter converted from a Unity ParticleSystem. Only the persistent
-/// weather systems (rain, dust, distant clouds) are mounted; one-shot effects and combat
-/// VFX are not.
+/// A looping ambient emitter converted from a Unity ParticleSystem. Mounts the converted
+/// weather and rescue-ship fire systems; one-shot effects and combat VFX are not mounted.
 /// </summary>
 public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 {
@@ -28,6 +27,10 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 
 	/// <summary>Particle size range, in s&box units.</summary>
 	[Property] public Vector2 Size { get; set; } = new( 1, 1 );
+
+	/// <summary>Scale multiplier over lifetime, normalised key times and values.</summary>
+	[Property] public float[] SizeTimes { get; set; } = [0, 1];
+	[Property] public float[] SizeValues { get; set; } = [1, 1];
 
 	/// <summary>Downward acceleration, in s&box units per second squared.</summary>
 	[Property] public float Gravity { get; set; }
@@ -106,7 +109,7 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 		effect.PreWarm = PreWarm ? PreWarmSeconds : 0;
 		effect.Lifetime = new ParticleFloat( Lifetime.x, Lifetime.y );
 		effect.InitialScale = new ParticleFloat( Size.x, Size.y );
-		effect.Scale = 1;
+		effect.Scale = LifeCurve( SizeTimes, SizeValues );
 		effect.ApplyShape = true;
 		effect.LocalSpace = 0;
 
@@ -141,7 +144,7 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 		};
 
 		effect.ApplyAlpha = true;
-		effect.Alpha = AlphaCurve();
+		effect.Alpha = LifeCurve( AlphaTimes, AlphaValues );
 
 		if ( StartRotation.y > 0 )
 		{
@@ -203,12 +206,12 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 		emitterGo.Enabled = true;
 	}
 
-	ParticleFloat AlphaCurve()
+	ParticleFloat LifeCurve( float[] times, float[] values )
 	{
-		int count = Math.Min( AlphaTimes.Length, AlphaValues.Length );
+		int count = Math.Min( times.Length, values.Length );
 		var frames = new Curve.Frame[count];
 		for ( int i = 0; i < count; i++ )
-			frames[i] = new Curve.Frame( AlphaTimes[i], AlphaValues[i] ) { Mode = Curve.HandleMode.Linear };
+			frames[i] = new Curve.Frame( times[i], values[i] ) { Mode = Curve.HandleMode.Linear };
 
 		return new ParticleFloat
 		{

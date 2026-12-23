@@ -106,7 +106,7 @@ public sealed partial class Mount : GameMount
 		return name;
 	}
 
-	// Real blackbeach weather systems, matched by GameObject name and particle material.
+	// Blackbeach ambient particle systems, matched by GameObject name and particle material.
 	// Values come from the scene's ParticleSystem modules; speeds/sizes are converted from Unity metres.
 	sealed class AmbientPreset
 	{
@@ -115,11 +115,14 @@ public sealed partial class Mount : GameMount
 		public Vector2 Lifetime;
 		public Vector2 Speed;
 		public Vector2 Size;
+		public float[] SizeTimes = [0, 1];
+		public float[] SizeValues = [1, 1];
 		public float Gravity;
 		public AmbientShape Shape;
 		public Vector3 ShapeSize;
 		public Vector3 ShapeOffset;
 		public Rotation ShapeRotation = Rotation.Identity;
+		public float SphereRadius;
 		public Vector3 VelocityMin, VelocityMax;
 		public Color ColorA = Color.White, ColorB = Color.White;
 		public float[] AlphaTimes = [0, 1];
@@ -135,7 +138,7 @@ public sealed partial class Mount : GameMount
 
 	const float M = Space.Scale;
 
-	static readonly Dictionary<(string Name, string Material), AmbientPreset> WeatherPresets = new()
+	static readonly Dictionary<(string Name, string Material), AmbientPreset> AmbientPresets = new()
 	{
 		[("Rain", "matRain")] = new()
 		{
@@ -210,12 +213,29 @@ public sealed partial class Mount : GameMount
 			AlphaTimes = [0, 0.015f, 0.459f, 1],
 			AlphaValues = [0, 0, 1, 0],
 			PreWarm = true
+		},
+		[("Fire", "matFirePillarParticle")] = new()
+		{
+			MaxParticles = 1000,
+			Rate = 40,
+			Lifetime = new( 0.2f, 0.3f ),
+			Size = new( 1f * M, 3f * M ),
+			SizeTimes = [0, 1],
+			SizeValues = [0, 1],
+			Shape = AmbientShape.Sphere,
+			SphereRadius = 0.39f * M,
+			// Unity left-handed +Y up converts to s&box right-handed +Z up.
+			VelocityMin = new( 0, 0, 0.4f * M ),
+			VelocityMax = new( 0, 0, 0.4f * M ),
+			AlphaTimes = [0, 1],
+			AlphaValues = [1, 0],
+			StartRotation = new( 0, 360 )
 		}
 	};
 
 	internal override void AddAmbientParticles( SceneNode node, GameObject parent )
 	{
-		// Only the persistent blackbeach weather systems are converted; geyser, ship and combat VFX are skipped.
+		// Only the persistent weather and rescue-ship fire systems are converted; geyser, remaining ship and combat VFX are skipped.
 		var rendererRef = node.Component( ClassId.ParticleSystemRenderer );
 		if ( rendererRef.IsNull ) return;
 
@@ -225,7 +245,7 @@ public sealed partial class Mount : GameMount
 		var materialRef = rendererData.Materials[0];
 		if ( materialRef.IsNull ) return;
 
-		if ( !WeatherPresets.TryGetValue( (node.Name, materialRef.Name), out var preset ) ) return;
+		if ( !AmbientPresets.TryGetValue( (node.Name, materialRef.Name), out var preset ) ) return;
 
 		var materialData = new MaterialData( materialRef.Open() );
 		var texture = LoadTexture( materialData.Texture( "_MainTex" ) );
@@ -255,11 +275,14 @@ public sealed partial class Mount : GameMount
 		particles.Lifetime = preset.Lifetime;
 		particles.Speed = preset.Speed;
 		particles.Size = preset.Size;
+		particles.SizeTimes = preset.SizeTimes;
+		particles.SizeValues = preset.SizeValues;
 		particles.Gravity = preset.Gravity;
 		particles.Shape = preset.Shape;
 		particles.ShapeSize = preset.ShapeSize;
 		particles.ShapeOffset = preset.ShapeOffset;
 		particles.ShapeRotation = preset.ShapeRotation;
+		particles.SphereRadius = preset.SphereRadius;
 		particles.VelocityMin = preset.VelocityMin;
 		particles.VelocityMax = preset.VelocityMax;
 		particles.ColorA = preset.ColorA;
