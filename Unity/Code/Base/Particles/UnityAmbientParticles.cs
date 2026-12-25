@@ -1,4 +1,4 @@
-namespace Unity.RiskOfRain2;
+namespace Unity;
 
 public enum AmbientShape
 {
@@ -84,6 +84,9 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 
 	/// <summary>Emit only from the box faces rather than its volume (Unity BoxShell).</summary>
 	[Property] public bool BoxOnEdge { get; set; }
+
+	/// <summary>Enabled Unity modules that this parity converter intentionally does not simulate.</summary>
+	[Property] public string[] IgnoredModules { get; set; } = [];
 
 	/// <summary>Texture of the particle material, assigned by the mount.</summary>
 	[Property] public Texture Texture { get; set; }
@@ -221,23 +224,5 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 			Evaluation = ParticleFloat.EvaluationType.Life,
 			CurveA = new Curve( frames )
 		};
-	}
-}
-
-/// <summary>Keeps a weather emitter at a fixed offset from the active camera, like RoR2's CameraRelative group.</summary>
-[Hide]
-public sealed class UnityCameraRelative : Component
-{
-	[Property] public Vector3 OffsetPosition { get; set; }
-	[Property] public Rotation OffsetRotation { get; set; } = Rotation.Identity;
-
-	protected override void OnUpdate()
-	{
-		if ( !Game.IsPlaying ) return;
-		var camera = Scene.Camera;
-		if ( camera is null ) return;
-
-		WorldPosition = camera.WorldPosition + camera.WorldRotation * OffsetPosition;
-		WorldRotation = camera.WorldRotation * OffsetRotation;
 	}
 }
