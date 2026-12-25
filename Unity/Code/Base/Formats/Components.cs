@@ -41,17 +41,57 @@ internal sealed class RendererData
 	}
 }
 
-/// <summary>The material slots of a Unity ParticleSystemRenderer, used to find an emitter's texture.</summary>
+/// <summary>The material slots and renderer mode of a Unity ParticleSystemRenderer.</summary>
 internal sealed class ParticleRendererData
 {
 	public ObjectRef[] Materials { get; }
+	public int RenderMode { get; }
+	public float VelocityScale { get; }
+	public float LengthScale { get; }
 
 	public ParticleRendererData( ObjectRef self )
 	{
-		var reader = self.Open();
-		reader.Skip( 16 ); // owner, enabled, cast/receive shadows
-		reader.Skip( 52 ); // lightmaps, velocity scales, sort mode, mesh (2021.3)
-		Materials = reader.References();
+		var tree = self.File.Fields.Tree( ClassId.ParticleSystemRenderer );
+		if ( tree is not null )
+		{
+			try
+			{
+				var reader = self.Open();
+				var root = TypeTreeReader.Read( reader, tree );
+				if ( reader.Remaining != 0 ) throw new InvalidDataException( "ParticleSystemRenderer tree length mismatch." );
+
+				var value = root.Require( "m_Materials" );
+				var items = value.Items ?? throw new InvalidDataException( "ParticleSystemRenderer m_Materials is not an array." );
+				Materials = new ObjectRef[items.Length];
+				for ( int i = 0; i < items.Length; i++ )
+				{
+					int file = items[i].Require( "m_FileID" ).Int();
+					long id = items[i].Require( "m_PathID" ).Int64();
+					Materials[i] = file == 0 && id == 0 ? default : self.File.Resolve( file, id );
+				}
+				RenderMode = root.Require( "m_RenderMode" ).Int();
+				VelocityScale = root.Require( "m_VelocityScale" ).Float();
+				LengthScale = root.Require( "m_LengthScale" ).Float();
+				return;
+			}
+			catch ( Exception )
+			{
+				// An unreadable tree must skip the renderer rather than guess material slots.
+				Materials = [];
+				RenderMode = 0;
+				VelocityScale = 0;
+				LengthScale = 0;
+				return;
+			}
+		}
+
+		var fallback = self.Open();
+		fallback.Skip( 16 ); // owner, enabled, cast/receive shadows
+		fallback.Skip( 52 ); // lightmaps, velocity scales, sort mode, mesh (2021.3)
+		Materials = fallback.References();
+		RenderMode = 0;
+		VelocityScale = 0;
+		LengthScale = 0;
 	}
 }
 

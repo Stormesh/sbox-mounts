@@ -44,6 +44,8 @@ internal sealed class ObjectReader( SerializedFile file, byte[] data, int start,
 	public ushort UInt16() => BinaryPrimitives.ReadUInt16LittleEndian( Take( 2 ) );
 	public int Int32() => BinaryPrimitives.ReadInt32LittleEndian( Take( 4 ) );
 	public uint UInt32() => BinaryPrimitives.ReadUInt32LittleEndian( Take( 4 ) );
+	public double Double() => BinaryPrimitives.ReadDoubleLittleEndian( Take( 8 ) );
+	public ulong UInt64() => BinaryPrimitives.ReadUInt64LittleEndian( Take( 8 ) );
 	public long Int64() => BinaryPrimitives.ReadInt64LittleEndian( Take( 8 ) );
 	public float Single() => BinaryPrimitives.ReadSingleLittleEndian( Take( 4 ) );
 	public Vector2 Vector2() => new( Single(), Single() );
