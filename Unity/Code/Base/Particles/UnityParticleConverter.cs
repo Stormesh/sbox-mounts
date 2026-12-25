@@ -1,0 +1,146 @@
+using System.Numerics;
+
+namespace Unity;
+
+/// <summary>Converts Unity ParticleSystem data into the base mount's ambient particle component.</summary>
+internal static class UnityParticleConverter
+{
+	const float RadiansToDegrees = 180f / MathF.PI;
+
+	static readonly HashSet<string> MappedModules =
+	[
+		"InitialModule", "ShapeModule", "EmissionModule",
+		"SizeModule", "ColorModule", "RotationModule", "VelocityModule"
+	];
+
+	public static UnityAmbientParticles Create(
+		SceneNode node, ParticleSystemData data, ParticleRendererData renderer,
+		ParticleMaterialStyle material, Transform transform, GameObject parent, List<string> ignored )
+	{
+		if ( data.HasBursts ) return null;
+		if ( renderer.RenderMode is not (0 or 1) ) return null;
+		if ( !TryMapShape( data, out var shape, out var boxOnEdge, out var coneNear, out var coneAngle ) ) return null;
+
+		// Unity is left-handed, Y up, in metres; s&box is right-handed, Z up, in inches.
+		Vector3 shapeSize = Space.Size( data.ShapeScale ) * Space.Scale;
+		Vector3 shapeOffset = Space.Position( data.ShapePosition );
+		Rotation shapeRotation = ShapeRotation( data.ShapeRotationEuler );
+
+		Vector3 velocityMin = new( data.VelocityMin.z, -data.VelocityMax.x, data.VelocityMin.y );
+		Vector3 velocityMax = new( data.VelocityMax.z, -data.VelocityMin.x, data.VelocityMax.y );
+		velocityMin *= Space.Scale;
+		velocityMax *= Space.Scale;
+
+		Vector2 speed = default;
+		if ( shape is AmbientShape.Sphere or AmbientShape.Cone )
+			speed = data.StartSpeed * Space.Scale;
+		else
+		{
+			// Unity box emitters launch along the rotated local +Z; fold that into the velocity range.
+			var forward = System.Numerics.Vector3.Transform(
+				new System.Numerics.Vector3( 0, 0, 1 ), UnityEuler( data.ShapeRotationEuler ) );
+			var startMin = Space.Direction( forward * data.StartSpeed.x ) * Space.Scale;
+			var startMax = Space.Direction( forward * data.StartSpeed.y ) * Space.Scale;
+			velocityMin += new Vector3(
+				MathF.Min( startMin.x, startMax.x ), MathF.Min( startMin.y, startMax.y ), MathF.Min( startMin.z, startMax.z ) );
+			velocityMax += new Vector3(
+				MathF.Max( startMin.x, startMax.x ), MathF.Max( startMin.y, startMax.y ), MathF.Max( startMin.z, startMax.z ) );
+		}
+
+		foreach ( var module in data.EnabledModules )
+			if ( !MappedModules.Contains( module ) ) ignored.Add( module );
+		if ( !data.GradientColorsAreWhite ) ignored.Add( "ColorModule RGB keys" );
+
+		var go = new GameObject( false, node.Name )
+		{
+			Parent = parent,
+			WorldTransform = transform
+		};
+		go.AddComponent<UnityAmbientParticles>();
+		var particles = go.GetComponent<UnityAmbientParticles>( true );
+
+		particles.MaxParticles = data.MaxParticles;
+		particles.Rate = data.Rate;
+		particles.Lifetime = data.Lifetime;
+		particles.Speed = speed;
+		particles.Size = data.Size * Space.Scale;
+		particles.SizeTimes = data.SizeTimes;
+		particles.SizeValues = data.SizeValues;
+		particles.Gravity = data.GravityModifier * 9.81f * Space.Scale;
+		particles.Shape = shape;
+		particles.ShapeSize = shapeSize;
+		particles.ShapeOffset = shapeOffset;
+		particles.ShapeRotation = shapeRotation;
+		particles.SphereRadius = data.ShapeRadius * Space.Scale;
+		particles.VelocityMin = velocityMin;
+		particles.VelocityMax = velocityMax;
+		particles.ColorA = data.StartColorA;
+		particles.ColorB = data.StartColorB;
+		particles.AlphaTimes = data.AlphaTimes;
+		particles.AlphaValues = data.AlphaValues;
+		particles.PreWarm = data.Prewarm;
+		if ( data.Prewarm )
+			particles.PreWarmSeconds = data.Duration;
+		particles.FaceVelocity = renderer.RenderMode == 1;
+		particles.VelocityStretch = renderer.RenderMode == 1;
+		particles.StartRotation = data.StartRotationRadians * RadiansToDegrees;
+		particles.RotationSpeed = data.RotationSpeedRadians * RadiansToDegrees;
+		particles.ConeNear = coneNear;
+		particles.ConeAngle = coneAngle;
+		particles.BoxOnEdge = boxOnEdge;
+		particles.Texture = material.Texture;
+		particles.Tint = material.Tint;
+		particles.Additive = material.Additive;
+		particles.Opaque = material.Opaque;
+		return particles;
+	}
+
+	static bool TryMapShape( ParticleSystemData data, out AmbientShape shape, out bool boxOnEdge, out float coneNear, out float coneAngle )
+	{
+		shape = default;
+		boxOnEdge = false;
+		coneNear = 0;
+		coneAngle = 0;
+
+		switch ( data.ShapeType )
+		{
+			case 0:
+				shape = AmbientShape.Sphere;
+				return true;
+			case 4:
+				// Provisional cone mapping; RoR2's GiantDust? parity override supplies its tuned cone.
+				shape = AmbientShape.Cone;
+				coneNear = data.ShapeRadius * Space.Scale;
+				coneAngle = data.ShapeAngle;
+				return true;
+			case 5:
+				shape = AmbientShape.Box;
+				return true;
+			case 15:
+				shape = AmbientShape.Box;
+				boxOnEdge = true;
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	static Rotation ShapeRotation( Vector3 eulerDegrees )
+	{
+		var q = UnityEuler( eulerDegrees );
+		return Space.Rotate( new Rotation( q.X, q.Y, q.Z, q.W ) );
+	}
+
+	// Unity's Quaternion.Euler applies Z, then X, then Y before mapping to s&box's handedness.
+	static Quaternion UnityEuler( Vector3 degrees )
+	{
+		var result = Quaternion.Identity;
+		foreach ( char axis in "ZXY" )
+		{
+			int index = axis - 'X';
+			var (sin, cos) = MathF.SinCos( degrees[index] * (MathF.PI / 360f) );
+			result = new Quaternion( axis == 'X' ? sin : 0, axis == 'Y' ? sin : 0, axis == 'Z' ? sin : 0, cos ) * result;
+		}
+		return result;
+	}
+}
