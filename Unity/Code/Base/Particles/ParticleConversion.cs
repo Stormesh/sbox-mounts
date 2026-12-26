@@ -11,6 +11,7 @@ internal sealed class ParticleConversion
 	public Rotation ShapeRotation { get; init; }
 	public float SphereRadius { get; init; }
 	public float ConeNear { get; init; }
+	public float ConeFar { get; init; }
 	public float ConeAngle { get; init; }
 	public Vector3 VelocityMin { get; init; }
 	public Vector3 VelocityMax { get; init; }

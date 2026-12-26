@@ -27,6 +27,8 @@ internal sealed class ParticleSystemData
 	public float ShapeRadius { get; private set; }
 	public float ShapeAngle { get; private set; }
 	public float ShapeLength { get; private set; }
+	/// <summary>1 emits through the full radius volume, 0 only from its shell.</summary>
+	public float ShapeRadiusThickness { get; private set; }
 
 	public float[] SizeTimes { get; private set; } = [0, 1];
 	public float[] SizeValues { get; private set; } = [1, 1];
@@ -165,6 +167,8 @@ internal sealed class ParticleSystemData
 			ShapeRadius = shape.Require( "radius" ).Require( "value" ).Float(),
 			ShapeAngle = shape.Require( "angle" ).Float(),
 			ShapeLength = shape.Require( "length" ).Float(),
+			// Unity 2018.3 added radiusThickness with a default of 1; older trees omit it.
+			ShapeRadiusThickness = shape.Field( "radiusThickness" )?.Float() ?? 1f,
 
 			HasBursts = emission.Require( "m_Bursts" ).Items is { Length: > 0 },
 			EnabledModules = ReadEnabledModules( root, tree )

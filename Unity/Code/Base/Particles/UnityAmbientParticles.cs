@@ -4,7 +4,9 @@ public enum AmbientShape
 {
 	Box,
 	Sphere,
-	Cone
+	Cone,
+	/// <summary>Unity ConeVolume: emission fills a cone frustum instead of its base disc.</summary>
+	ConeVolume
 }
 
 /// <summary>
@@ -77,8 +79,9 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 	/// <summary>Roll speed range, in degrees per second.</summary>
 	[Property] public Vector2 RotationSpeed { get; set; }
 
-	/// <summary>Cone emitter near distance and half-angle, in s&box units and degrees.</summary>
+	/// <summary>Cone emitter near/far distances and half-angle, in s&box units and degrees.</summary>
 	[Property] public float ConeNear { get; set; }
+	[Property] public float ConeFar { get; set; }
 	[Property] public float ConeAngle { get; set; }
 	[Property] public float SphereRadius { get; set; }
 
@@ -193,6 +196,16 @@ public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 				cone.ConeFar = ConeNear + 100;
 				cone.ConeAngle = ConeAngle;
 				emitter = cone;
+				break;
+
+			case AmbientShape.ConeVolume:
+				// InVolume emits through the ConeNear..ConeFar frustum instead of the near disc.
+				var volume = emitterGo.AddComponent<ParticleConeEmitter>();
+				volume.ConeNear = ConeNear;
+				volume.ConeFar = ConeFar;
+				volume.ConeAngle = ConeAngle;
+				volume.InVolume = true;
+				emitter = volume;
 				break;
 
 			default:
