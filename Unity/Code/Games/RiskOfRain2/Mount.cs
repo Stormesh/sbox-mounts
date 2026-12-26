@@ -106,19 +106,10 @@ public sealed partial class Mount : GameMount
 		return name;
 	}
 
-	// Blackbeach ambient systems converted from Unity ParticleSystems, matched by GameObject name and first material.
-	static readonly HashSet<(string Name, string Material)> AmbientSystems = new()
-	{
-		("Rain", "matRain"),
-		("Dust", "matGenericWeatherDust"),
-		("GiantDust?", "matWPCameraDustBig"),
-		("Big Distant Clouds", "matBBLowFog"),
-		("Fire", "matFirePillarParticle")
-	};
-
 	const float M = Space.Scale;
 
 	// Minimal parity exceptions not reproduced by the generic Unity-to-s&box particle mapping.
+	// These only adjust matched systems; they are not selection rules.
 	static readonly Dictionary<(string Name, string Material), Action<UnityAmbientParticles>> AmbientOverrides = new()
 	{
 		[("Rain", "matRain")] = p => p.StretchTime = 0.05f,
@@ -131,28 +122,57 @@ public sealed partial class Mount : GameMount
 		}
 	};
 
-	internal override void AddAmbientParticles( SceneNode node, GameObject parent )
+	internal override void AddAmbientParticles( SceneNode node, ObjectRef particleSystem, GameObject parent )
 	{
-		// Only the persistent weather and rescue-ship fire systems are converted; geyser, remaining ship and combat VFX are skipped.
-		var rendererRef = node.Component( ClassId.ParticleSystemRenderer );
-		if ( rendererRef.IsNull ) return;
+		var inspection = ParticleSystemData.Inspect( particleSystem );
+		if ( inspection.Summary is not { } summary )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node}: {inspection.Failure}" );
+			return;
+		}
+		// Active-on-path is guaranteed by map traversal; serialized looping and play-on-awake select the rest.
+		if ( !summary.IsAmbient ) return;
+		if ( inspection.Data is not { } data )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node}: {inspection.Failure}" );
+			return;
+		}
+
+		int systemCount = 0;
+		int rendererCount = 0;
+		ObjectRef rendererRef = default;
+		foreach ( var component in node.Components )
+		{
+			if ( component.Class == ClassId.ParticleSystem ) systemCount++;
+			else if ( component.Class == ClassId.ParticleSystemRenderer )
+			{
+				rendererCount++;
+				rendererRef = component;
+			}
+		}
+		if ( systemCount != 1 || rendererCount != 1 )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node}: {systemCount} ParticleSystem and {rendererCount} ParticleSystemRenderer components on node" );
+			return;
+		}
 
 		var rendererData = new ParticleRendererData( rendererRef );
-		if ( rendererData.Materials.Length == 0 ) return;
+		if ( rendererData.Materials.Length == 0 || rendererData.Materials[0].IsNull )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node}: renderer has no material" );
+			return;
+		}
 
 		var materialRef = rendererData.Materials[0];
-		if ( materialRef.IsNull ) return;
+		var materialName = materialRef.Name;
+		var material = ParticleMaterial.Resolve( this, new MaterialData( materialRef.Open() ) );
+		if ( material is null )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node} ({materialName}): missing _MainTex" );
+			return;
+		}
 
-		var key = (node.Name, materialRef.Name);
-		if ( !AmbientSystems.Contains( key ) ) return;
-
-		var materialData = new MaterialData( materialRef.Open() );
-		var material = ParticleMaterial.Resolve( this, materialData );
-		if ( material is null ) return;
-
-		if ( !ParticleSystemData.TryRead( node.Component( ClassId.ParticleSystem ), out var data ) ) return;
-
-		// Rain, Dust and GiantDust? live under CameraRelative in the scene and follow the active camera.
+		// Weather systems under CameraRelative are mounted relative to the active camera.
 		SceneNode cameraGroup = null;
 		for ( var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent )
 			if ( ancestor.Name == "CameraRelative" ) { cameraGroup = ancestor; break; }
@@ -164,9 +184,16 @@ public sealed partial class Mount : GameMount
 			node.World.TryDecompose( out transform );
 
 		var ignored = new List<string>();
-		var particles = UnityParticleConverter.Create( node, data, rendererData, material.Value, transform, parent, ignored );
-		if ( particles is null ) return;
+		if ( !UnityParticleConverter.TryAnalyze( data, rendererData, ignored, out var conversion, out var blocker ) )
+		{
+			Log.Info( $"[RoR2 particles] skipped {node} ({materialName}): {blocker}" );
+			return;
+		}
 
+		var particles = UnityParticleConverter.Create(
+			node, data, conversion, material.Value, transform, parent, ignored );
+
+		var key = (node.Name, materialName);
 		if ( AmbientOverrides.TryGetValue( key, out var applyOverrides ) )
 			applyOverrides( particles );
 
@@ -178,7 +205,6 @@ public sealed partial class Mount : GameMount
 			follow.OffsetRotation = transform.Rotation;
 		}
 
-		particles.IgnoredModules = ignored.ToArray();
 		particles.Build();
 		go.Enabled = true;
 	}

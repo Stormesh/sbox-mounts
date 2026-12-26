@@ -89,7 +89,7 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 				case ClassId.Light: AddLight( node, LightData.Read( component ), componentOwner ); break;
 				case ClassId.AudioSource: AddSound( node, AudioSourceData.Read( component ), componentOwner ); break;
 				case ClassId.ReflectionProbe: AddProbe( node, ReflectionProbeData.Read( component ) ); break;
-				case ClassId.ParticleSystem: Host.AddAmbientParticles( node, componentOwner ); break;
+				case ClassId.ParticleSystem: Host.AddAmbientParticles( node, component, componentOwner ); break;
 			}
 		}
 		if ( Host.IsPlayerStart( node ) ) AddSpawn( node );

@@ -8,8 +8,8 @@ public enum AmbientShape
 }
 
 /// <summary>
-/// A looping ambient emitter converted from a Unity ParticleSystem. Mounts the converted
-/// weather and rescue-ship fire systems; one-shot effects and combat VFX are not mounted.
+/// A looping, play-on-awake ambient emitter converted from a Unity ParticleSystem.
+/// One-shot effects and combat VFX are not mounted.
 /// </summary>
 public sealed class UnityAmbientParticles : Component, Component.ExecuteInEditor
 {

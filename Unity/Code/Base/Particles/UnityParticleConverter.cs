@@ -74,17 +74,17 @@ internal static class UnityParticleConverter
 			ConeNear = coneNear,
 			ConeAngle = coneAngle,
 			VelocityMin = velocityMin,
-			VelocityMax = velocityMax
+			VelocityMax = velocityMax,
+			FaceVelocity = renderer.RenderMode == 1,
+			VelocityStretch = renderer.RenderMode == 1
 		};
 		return true;
 	}
 
 	public static UnityAmbientParticles Create(
-		SceneNode node, ParticleSystemData data, ParticleRendererData renderer,
-		ParticleMaterialStyle material, Transform transform, GameObject parent, List<string> ignored )
+		SceneNode node, ParticleSystemData data, ParticleConversion conversion,
+		ParticleMaterialStyle material, Transform transform, GameObject parent, IReadOnlyList<string> ignored )
 	{
-		if ( !TryAnalyze( data, renderer, ignored, out var conversion, out _ ) ) return null;
-
 		var go = new GameObject( false, node.Name )
 		{
 			Parent = parent,
@@ -115,8 +115,13 @@ internal static class UnityParticleConverter
 		particles.PreWarm = data.Prewarm;
 		if ( data.Prewarm )
 			particles.PreWarmSeconds = data.Duration;
-		particles.FaceVelocity = renderer.RenderMode == 1;
-		particles.VelocityStretch = renderer.RenderMode == 1;
+		var ignoredModules = new string[ignored.Count];
+		for ( int i = 0; i < ignoredModules.Length; i++ )
+			ignoredModules[i] = ignored[i];
+		particles.IgnoredModules = ignoredModules;
+
+		particles.FaceVelocity = conversion.FaceVelocity;
+		particles.VelocityStretch = conversion.VelocityStretch;
 		particles.StartRotation = data.StartRotationRadians * RadiansToDegrees;
 		particles.RotationSpeed = data.RotationSpeedRadians * RadiansToDegrees;
 		particles.ConeNear = conversion.ConeNear;

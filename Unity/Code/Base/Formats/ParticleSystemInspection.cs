@@ -10,7 +10,11 @@ internal readonly record struct ParticleSystemSummary(
 	bool ShapeEnabled,
 	bool EmissionEnabled,
 	bool HasBursts,
-	string[] EnabledModules );
+	string[] EnabledModules )
+{
+	/// <summary>Ambient systems are the loops a Unity scene starts on its own.</summary>
+	public bool IsAmbient => Looping && PlayOnAwake;
+}
 
 /// <summary>Result of reading a Unity ParticleSystem root and, when supported, its conversion data.</summary>
 internal sealed class ParticleSystemInspection

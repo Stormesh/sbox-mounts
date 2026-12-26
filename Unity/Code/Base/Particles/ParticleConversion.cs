@@ -14,4 +14,6 @@ internal sealed class ParticleConversion
 	public float ConeAngle { get; init; }
 	public Vector3 VelocityMin { get; init; }
 	public Vector3 VelocityMax { get; init; }
+	public bool FaceVelocity { get; init; }
+	public bool VelocityStretch { get; init; }
 }
