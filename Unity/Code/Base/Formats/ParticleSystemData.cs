@@ -49,41 +49,76 @@ internal sealed class ParticleSystemData
 	public static bool TryRead( ObjectRef system, out ParticleSystemData data ) =>
 		TryRead( system, out data, out _ );
 
-	public static bool TryRead( ObjectRef system, out ParticleSystemData data, out string failure )
+	public static ParticleSystemInspection Inspect( ObjectRef system )
 	{
-		data = null;
-		failure = null;
 		if ( system.IsNull || system.Class != ClassId.ParticleSystem )
-		{
-			failure = "missing ParticleSystem component";
-			return false;
-		}
+			return Failed( "missing ParticleSystem component" );
 
 		var tree = system.File.Fields.Tree( ClassId.ParticleSystem );
 		if ( tree is null )
+			return Failed( "missing embedded ParticleSystem type tree" );
+
+		TypeValue root;
+		try
 		{
-			failure = "missing embedded ParticleSystem type tree";
-			return false;
+			var reader = system.Open();
+			root = TypeTreeReader.Read( reader, tree );
+			if ( reader.Remaining != 0 )
+				return Failed( $"ParticleSystem type tree left {reader.Remaining} unread bytes" );
+		}
+		catch ( Exception e )
+		{
+			return Failed( Format( e ) );
+		}
+
+		ParticleSystemSummary summary;
+		try
+		{
+			summary = ReadSummary( root, tree );
+		}
+		catch ( Exception e )
+		{
+			return Failed( "summary: " + Format( e ) );
 		}
 
 		try
 		{
-			var reader = system.Open();
-			var root = TypeTreeReader.Read( reader, tree );
-			if ( reader.Remaining != 0 )
-			{
-				failure = $"ParticleSystem type tree left {reader.Remaining} unread bytes";
-				return false;
-			}
-			data = Extract( root, tree );
-			return true;
+			return new() { Summary = summary, Data = Extract( root, tree ) };
 		}
 		catch ( Exception e )
 		{
-			// Unsupported modes or a tree/layout mismatch skip the system instead of guessing fields.
-			failure = $"{e.GetType().Name}: {e.Message}";
-			return false;
+			// Unsupported modules or values skip the system while keeping its ambient-selection flags.
+			return new() { Summary = summary, Failure = Format( e ) };
 		}
+	}
+
+	public static bool TryRead( ObjectRef system, out ParticleSystemData data, out string failure )
+	{
+		var inspection = Inspect( system );
+		data = inspection.Data;
+		failure = inspection.Failure;
+		return data is not null;
+	}
+
+	static ParticleSystemInspection Failed( string failure ) => new() { Failure = failure };
+
+	static string Format( Exception e ) => $"{e.GetType().Name}: {e.Message}";
+
+	static ParticleSystemSummary ReadSummary( TypeValue root, TypeNode tree )
+	{
+		var initial = root.Require( "InitialModule" );
+		var shape = root.Require( "ShapeModule" );
+		var emission = root.Require( "EmissionModule" );
+		return new(
+			Looping: root.Require( "looping" ).Bool(),
+			PlayOnAwake: root.Require( "playOnAwake" ).Bool(),
+			Prewarm: root.Require( "prewarm" ).Bool(),
+			ShapeType: shape.Require( "type" ).Int(),
+			InitialEnabled: initial.Require( "enabled" ).Bool(),
+			ShapeEnabled: shape.Require( "enabled" ).Bool(),
+			EmissionEnabled: emission.Require( "enabled" ).Bool(),
+			HasBursts: emission.Require( "m_Bursts" ).Items is { Length: > 0 },
+			EnabledModules: ReadEnabledModules( root, tree ) );
 	}
 
 	static ParticleSystemData Extract( TypeValue root, TypeNode tree )
@@ -92,20 +127,20 @@ internal sealed class ParticleSystemData
 		var shape = root.Require( "ShapeModule" );
 		var emission = root.Require( "EmissionModule" );
 		if ( !initial.Require( "enabled" ).Bool() )
-			throw new NotSupportedException( "InitialModule is disabled." );
+			throw new NotSupportedException( "InitialModule.enabled is disabled." );
 		if ( !shape.Require( "enabled" ).Bool() )
-			throw new NotSupportedException( "ShapeModule is disabled." );
+			throw new NotSupportedException( "ShapeModule.enabled is disabled." );
 		if ( !emission.Require( "enabled" ).Bool() )
-			throw new NotSupportedException( "EmissionModule is disabled." );
+			throw new NotSupportedException( "EmissionModule.enabled is disabled." );
 
 		var startColor = initial.Require( "startColor" );
 		int colorState = startColor.Require( "minMaxState" ).Int();
 		if ( colorState is not (0 or 2) )
-			throw new NotSupportedException( $"Unsupported startColor minMaxState {colorState}." );
+			throw new NotSupportedException( $"Unsupported ColorModule.gradient.minMaxState {colorState}." );
 
-		float rate = Constant( emission.Require( "rateOverTime" ) );
-		if ( Constant( emission.Require( "rateOverDistance" ) ) != 0 )
-			throw new NotSupportedException( "Non-zero rateOverDistance is unsupported." );
+		float rate = Constant( emission.Require( "rateOverTime" ), "EmissionModule.rateOverTime" );
+		if ( Constant( emission.Require( "rateOverDistance" ), "EmissionModule.rateOverDistance" ) != 0 )
+			throw new NotSupportedException( "Non-zero EmissionModule.rateOverDistance is unsupported." );
 
 		var data = new ParticleSystemData
 		{
@@ -113,13 +148,13 @@ internal sealed class ParticleSystemData
 			PlayOnAwake = root.Require( "playOnAwake" ).Bool(),
 			Prewarm = root.Require( "prewarm" ).Bool(),
 			Duration = root.Require( "lengthInSec" ).Float(),
-			GravityModifier = Constant( initial.Require( "gravityModifier" ) ),
+			GravityModifier = Constant( initial.Require( "gravityModifier" ), "InitialModule.gravityModifier" ),
 			MaxParticles = initial.Require( "maxNumParticles" ).Int(),
 			Rate = rate,
-			Lifetime = ConstantRange( initial.Require( "startLifetime" ) ),
-			StartSpeed = ConstantRange( initial.Require( "startSpeed" ) ),
-			Size = ConstantRange( initial.Require( "startSize" ) ),
-			StartRotationRadians = ConstantRange( initial.Require( "startRotation" ) ),
+			Lifetime = ConstantRange( initial.Require( "startLifetime" ), "InitialModule.startLifetime" ),
+			StartSpeed = ConstantRange( initial.Require( "startSpeed" ), "InitialModule.startSpeed" ),
+			Size = ConstantRange( initial.Require( "startSize" ), "InitialModule.startSize" ),
+			StartRotationRadians = ConstantRange( initial.Require( "startRotation" ), "InitialModule.startRotation" ),
 			StartColorA = startColor.Require( "minColor" ).Color(),
 			StartColorB = startColor.Require( "maxColor" ).Color(),
 
@@ -146,8 +181,8 @@ internal sealed class ParticleSystemData
 	{
 		var module = root.Field( "SizeModule" );
 		if ( module is null || !module.Require( "enabled" ).Bool() ) return;
-		if ( !TryReadCurve( module.Require( "curve" ), out var times, out var values ) )
-			throw new NotSupportedException( "Unsupported SizeModule curve." );
+		if ( !TryReadCurve( module.Require( "curve" ), "SizeModule.curve", out var times, out var values ) )
+			throw new NotSupportedException( "Unsupported SizeModule.curve." );
 		data.SizeTimes = times;
 		data.SizeValues = values;
 	}
@@ -158,14 +193,15 @@ internal sealed class ParticleSystemData
 		if ( module is null || !module.Require( "enabled" ).Bool() ) return;
 
 		var gradient = module.Require( "gradient" );
-		if ( gradient.Require( "minMaxState" ).Int() != 1 )
-			throw new NotSupportedException( "Unsupported ColorModule gradient mode." );
+		int gradientState = gradient.Require( "minMaxState" ).Int();
+		if ( gradientState != 1 )
+			throw new NotSupportedException( $"Unsupported ColorModule.gradient.minMaxState {gradientState}." );
 
 		var max = gradient.Require( "maxGradient" );
 		int alphaCount = max.Require( "m_NumAlphaKeys" ).Int();
 		int colorCount = max.Require( "m_NumColorKeys" ).Int();
 		if ( alphaCount is < 2 or > 8 || colorCount is < 1 or > 8 )
-			throw new NotSupportedException( "Unsupported ColorModule gradient key count." );
+			throw new NotSupportedException( "Unsupported ColorModule.gradient.maxGradient key count." );
 
 		var times = new float[alphaCount];
 		var values = new float[alphaCount];
@@ -176,7 +212,7 @@ internal sealed class ParticleSystemData
 			values[i] = key.Require( "a" ).Float();
 			times[i] = max.Require( $"atime{i}" ).Int() / 65535f;
 			if ( times[i] < previous || !float.IsFinite( values[i] ) )
-				throw new InvalidDataException( "Invalid ColorModule alpha gradient." );
+				throw new InvalidDataException( "Invalid ColorModule.gradient.maxGradient alpha key." );
 			previous = times[i];
 		}
 
@@ -197,8 +233,8 @@ internal sealed class ParticleSystemData
 		var module = root.Field( "RotationModule" );
 		if ( module is null || !module.Require( "enabled" ).Bool() ) return;
 		if ( module.Field( "separateAxes" ) is TypeValue separate && separate.Bool() )
-			throw new NotSupportedException( "Separate-axis RotationModule is unsupported." );
-		data.RotationSpeedRadians = ConstantRange( module.Require( "curve" ) );
+			throw new NotSupportedException( "Unsupported RotationModule.separateAxes." );
+		data.RotationSpeedRadians = ConstantRange( module.Require( "curve" ), "RotationModule.curve" );
 	}
 
 	static void ReadVelocity( TypeValue root, ParticleSystemData data )
@@ -206,15 +242,18 @@ internal sealed class ParticleSystemData
 		var module = root.Field( "VelocityModule" );
 		if ( module is null || !module.Require( "enabled" ).Bool() ) return;
 
-		var x = ConstantRange( module.Require( "x" ) );
-		var y = ConstantRange( module.Require( "y" ) );
-		var z = ConstantRange( module.Require( "z" ) );
-		if ( Constant( module.Require( "radial" ) ) != 0
-			|| Constant( module.Require( "speedModifier" ) ) != 1 )
-			throw new NotSupportedException( "Unsupported VelocityModule radial or speed modifier." );
+		var x = ConstantRange( module.Require( "x" ), "VelocityModule.x" );
+		var y = ConstantRange( module.Require( "y" ), "VelocityModule.y" );
+		var z = ConstantRange( module.Require( "z" ), "VelocityModule.z" );
+		if ( Constant( module.Require( "radial" ), "VelocityModule.radial" ) != 0
+			|| Constant( module.Require( "speedModifier" ), "VelocityModule.speedModifier" ) != 1 )
+			throw new NotSupportedException( "Unsupported VelocityModule.radial or VelocityModule.speedModifier." );
 		foreach ( var name in UnsupportedVelocityCurves )
-			if ( Constant( module.Require( name ) ) != 0 )
-				throw new NotSupportedException( "Unsupported VelocityModule orbital velocity." );
+		{
+			var field = $"VelocityModule.{name}";
+			if ( Constant( module.Require( name ), field ) != 0 )
+				throw new NotSupportedException( $"Unsupported orbital velocity at {field}." );
+		}
 
 		data.VelocityMin = new( x.x, y.x, z.x );
 		data.VelocityMax = new( x.y, y.y, z.y );
@@ -232,14 +271,14 @@ internal sealed class ParticleSystemData
 		return names.ToArray();
 	}
 
-	static float Constant( TypeValue curve )
+	static float Constant( TypeValue curve, string field )
 	{
 		int state = curve.Require( "minMaxState" ).Int();
-		if ( state != 0 ) throw new NotSupportedException( $"Unsupported MinMaxCurve state {state}." );
+		if ( state != 0 ) throw new NotSupportedException( $"Unsupported MinMaxCurve state {state} at {field}." );
 		return curve.Require( "scalar" ).Float();
 	}
 
-	static Vector2 ConstantRange( TypeValue curve )
+	static Vector2 ConstantRange( TypeValue curve, string field )
 	{
 		int state = curve.Require( "minMaxState" ).Int();
 		if ( state == 0 )
@@ -253,10 +292,10 @@ internal sealed class ParticleSystemData
 			float minScalar = curve.Require( "minScalar" ).Float();
 			return new( MathF.Min( scalar, minScalar ), MathF.Max( scalar, minScalar ) );
 		}
-		throw new NotSupportedException( $"Unsupported MinMaxCurve state {state}." );
+		throw new NotSupportedException( $"Unsupported MinMaxCurve state {state} at {field}." );
 	}
 
-	static bool TryReadCurve( TypeValue curve, out float[] times, out float[] values )
+	static bool TryReadCurve( TypeValue curve, string field, out float[] times, out float[] values )
 	{
 		times = null;
 		values = null;
