@@ -13,13 +13,24 @@ internal static class UnityParticleConverter
 		"SizeModule", "ColorModule", "RotationModule", "VelocityModule"
 	];
 
-	public static UnityAmbientParticles Create(
-		SceneNode node, ParticleSystemData data, ParticleRendererData renderer,
-		ParticleMaterialStyle material, Transform transform, GameObject parent, List<string> ignored )
+	public static bool TryAnalyze(
+		ParticleSystemData data, ParticleRendererData renderer, List<string> ignored,
+		out ParticleConversion conversion, out string blocker )
 	{
-		if ( data.HasBursts ) return null;
-		if ( renderer.RenderMode is not (0 or 1) ) return null;
-		if ( !TryMapShape( data, out var shape, out var boxOnEdge, out var coneNear, out var coneAngle ) ) return null;
+		conversion = null;
+		blocker = null;
+		if ( data.HasBursts )
+		{
+			blocker = "bursts enabled";
+			return false;
+		}
+		if ( renderer.RenderMode is not (0 or 1) )
+		{
+			blocker = $"unsupported render mode {renderer.RenderMode}";
+			return false;
+		}
+		if ( !TryMapShape( data, out var shape, out var boxOnEdge, out var coneNear, out var coneAngle, out blocker ) )
+			return false;
 
 		// Unity is left-handed, Y up, in metres; s&box is right-handed, Z up, in inches.
 		Vector3 shapeSize = Space.Size( data.ShapeScale ) * Space.Scale;
@@ -51,6 +62,29 @@ internal static class UnityParticleConverter
 			if ( !MappedModules.Contains( module ) ) ignored.Add( module );
 		if ( !data.GradientColorsAreWhite ) ignored.Add( "ColorModule RGB keys" );
 
+		conversion = new()
+		{
+			Shape = shape,
+			BoxOnEdge = boxOnEdge,
+			Speed = speed,
+			ShapeSize = shapeSize,
+			ShapeOffset = shapeOffset,
+			ShapeRotation = shapeRotation,
+			SphereRadius = data.ShapeRadius * Space.Scale,
+			ConeNear = coneNear,
+			ConeAngle = coneAngle,
+			VelocityMin = velocityMin,
+			VelocityMax = velocityMax
+		};
+		return true;
+	}
+
+	public static UnityAmbientParticles Create(
+		SceneNode node, ParticleSystemData data, ParticleRendererData renderer,
+		ParticleMaterialStyle material, Transform transform, GameObject parent, List<string> ignored )
+	{
+		if ( !TryAnalyze( data, renderer, ignored, out var conversion, out _ ) ) return null;
+
 		var go = new GameObject( false, node.Name )
 		{
 			Parent = parent,
@@ -62,18 +96,18 @@ internal static class UnityParticleConverter
 		particles.MaxParticles = data.MaxParticles;
 		particles.Rate = data.Rate;
 		particles.Lifetime = data.Lifetime;
-		particles.Speed = speed;
+		particles.Speed = conversion.Speed;
 		particles.Size = data.Size * Space.Scale;
 		particles.SizeTimes = data.SizeTimes;
 		particles.SizeValues = data.SizeValues;
 		particles.Gravity = data.GravityModifier * 9.81f * Space.Scale;
-		particles.Shape = shape;
-		particles.ShapeSize = shapeSize;
-		particles.ShapeOffset = shapeOffset;
-		particles.ShapeRotation = shapeRotation;
-		particles.SphereRadius = data.ShapeRadius * Space.Scale;
-		particles.VelocityMin = velocityMin;
-		particles.VelocityMax = velocityMax;
+		particles.Shape = conversion.Shape;
+		particles.ShapeSize = conversion.ShapeSize;
+		particles.ShapeOffset = conversion.ShapeOffset;
+		particles.ShapeRotation = conversion.ShapeRotation;
+		particles.SphereRadius = conversion.SphereRadius;
+		particles.VelocityMin = conversion.VelocityMin;
+		particles.VelocityMax = conversion.VelocityMax;
 		particles.ColorA = data.StartColorA;
 		particles.ColorB = data.StartColorB;
 		particles.AlphaTimes = data.AlphaTimes;
@@ -85,9 +119,9 @@ internal static class UnityParticleConverter
 		particles.VelocityStretch = renderer.RenderMode == 1;
 		particles.StartRotation = data.StartRotationRadians * RadiansToDegrees;
 		particles.RotationSpeed = data.RotationSpeedRadians * RadiansToDegrees;
-		particles.ConeNear = coneNear;
-		particles.ConeAngle = coneAngle;
-		particles.BoxOnEdge = boxOnEdge;
+		particles.ConeNear = conversion.ConeNear;
+		particles.ConeAngle = conversion.ConeAngle;
+		particles.BoxOnEdge = conversion.BoxOnEdge;
 		particles.Texture = material.Texture;
 		particles.Tint = material.Tint;
 		particles.Additive = material.Additive;
@@ -95,12 +129,15 @@ internal static class UnityParticleConverter
 		return particles;
 	}
 
-	static bool TryMapShape( ParticleSystemData data, out AmbientShape shape, out bool boxOnEdge, out float coneNear, out float coneAngle )
+	static bool TryMapShape(
+		ParticleSystemData data, out AmbientShape shape, out bool boxOnEdge,
+		out float coneNear, out float coneAngle, out string blocker )
 	{
 		shape = default;
 		boxOnEdge = false;
 		coneNear = 0;
 		coneAngle = 0;
+		blocker = null;
 
 		switch ( data.ShapeType )
 		{
@@ -121,6 +158,7 @@ internal static class UnityParticleConverter
 				boxOnEdge = true;
 				return true;
 			default:
+				blocker = $"unsupported shape type {data.ShapeType}";
 				return false;
 		}
 	}

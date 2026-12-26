@@ -46,25 +46,42 @@ internal sealed class ParticleSystemData
 		"orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ"
 	];
 
-	public static bool TryRead( ObjectRef system, out ParticleSystemData data )
+	public static bool TryRead( ObjectRef system, out ParticleSystemData data ) =>
+		TryRead( system, out data, out _ );
+
+	public static bool TryRead( ObjectRef system, out ParticleSystemData data, out string failure )
 	{
 		data = null;
-		if ( system.IsNull || system.Class != ClassId.ParticleSystem ) return false;
+		failure = null;
+		if ( system.IsNull || system.Class != ClassId.ParticleSystem )
+		{
+			failure = "missing ParticleSystem component";
+			return false;
+		}
 
 		var tree = system.File.Fields.Tree( ClassId.ParticleSystem );
-		if ( tree is null ) return false;
+		if ( tree is null )
+		{
+			failure = "missing embedded ParticleSystem type tree";
+			return false;
+		}
 
 		try
 		{
 			var reader = system.Open();
 			var root = TypeTreeReader.Read( reader, tree );
-			if ( reader.Remaining != 0 ) return false;
+			if ( reader.Remaining != 0 )
+			{
+				failure = $"ParticleSystem type tree left {reader.Remaining} unread bytes";
+				return false;
+			}
 			data = Extract( root, tree );
-			return data is not null;
+			return true;
 		}
-		catch ( Exception )
+		catch ( Exception e )
 		{
 			// Unsupported modes or a tree/layout mismatch skip the system instead of guessing fields.
+			failure = $"{e.GetType().Name}: {e.Message}";
 			return false;
 		}
 	}
@@ -74,16 +91,21 @@ internal sealed class ParticleSystemData
 		var initial = root.Require( "InitialModule" );
 		var shape = root.Require( "ShapeModule" );
 		var emission = root.Require( "EmissionModule" );
-		if ( !initial.Require( "enabled" ).Bool()
-			|| !shape.Require( "enabled" ).Bool()
-			|| !emission.Require( "enabled" ).Bool() ) return null;
+		if ( !initial.Require( "enabled" ).Bool() )
+			throw new NotSupportedException( "InitialModule is disabled." );
+		if ( !shape.Require( "enabled" ).Bool() )
+			throw new NotSupportedException( "ShapeModule is disabled." );
+		if ( !emission.Require( "enabled" ).Bool() )
+			throw new NotSupportedException( "EmissionModule is disabled." );
 
 		var startColor = initial.Require( "startColor" );
 		int colorState = startColor.Require( "minMaxState" ).Int();
-		if ( colorState is not (0 or 2) ) return null;
+		if ( colorState is not (0 or 2) )
+			throw new NotSupportedException( $"Unsupported startColor minMaxState {colorState}." );
 
 		float rate = Constant( emission.Require( "rateOverTime" ) );
-		if ( Constant( emission.Require( "rateOverDistance" ) ) != 0 ) return null;
+		if ( Constant( emission.Require( "rateOverDistance" ) ) != 0 )
+			throw new NotSupportedException( "Non-zero rateOverDistance is unsupported." );
 
 		var data = new ParticleSystemData
 		{
